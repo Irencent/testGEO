@@ -1,0 +1,139 @@
+@import "tailwindcss";
+
+@theme inline {
+  /* Brand & Accent Palette */
+  --color-ink: #0f172a;
+  --color-ink-muted: #475569;
+  --color-ink-subtle: #64748b;
+  --color-surface: #ffffff;
+  --color-surface-pearl: #f8fafc;
+  --color-surface-muted: #f1f5f9;
+  --color-border-subtle: #e2e8f0;
+  --color-border-strong: #cbd5e1;
+
+  --color-indigo-primary: #4f46e5;
+  --color-indigo-hover: #4338ca;
+  --color-indigo-soft: #eef2ff;
+  --color-cyan-accent: #0ea5e9;
+  --color-cyan-soft: #f0f9ff;
+  --color-emerald-accent: #10b981;
+  --color-emerald-soft: #ecfdf5;
+  --color-amber-accent: #f59e0b;
+  --color-rose-accent: #f43f5e;
+
+  /* Typography */
+  --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+    "Noto Sans SC", "Inter", system-ui, -apple-system, BlinkMacSystemFont,
+    "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, Monaco,
+    Consolas, monospace;
+
+  /* Elevation & Radii */
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04),
+    0 4px 16px -4px rgba(15, 23, 42, 0.06);
+  --shadow-elevated: 0 10px 30px -10px rgba(15, 23, 42, 0.12),
+    0 2px 8px -2px rgba(15, 23, 42, 0.05);
+  --radius-card: 0.875rem;
+}
+
+:root {
+  --bg-page: #f8fafc;
+  --bg-card: #ffffff;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --border-color: #e2e8f0;
+  --brand-indigo: #4f46e5;
+  --brand-cyan: #0ea5e9;
+  --brand-emerald: #10b981;
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+}
+
+body {
+  font-family: var(--font-sans);
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+}
+
+/* Crisp SaaS utility helpers */
+.xs-card {
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.875rem;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03),
+    0 4px 16px -4px rgba(15, 23, 42, 0.05);
+}
+
+.xs-card-hover {
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.xs-card-hover:hover {
+  transform: translateY(-2px);
+  border-color: #cbd5e1;
+  box-shadow: 0 10px 26px -10px rgba(79, 70, 229, 0.14),
+    0 2px 8px -2px rgba(15, 23, 42, 0.06);
+}
+
+.xs-grid-bg {
+  background-image: linear-gradient(to right, rgba(15, 23, 42, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.035) 1px, transparent 1px);
+  background-size: 36px 36px;
+}
+
+.xs-hero-glow {
+  background: radial-gradient(
+      ellipse 70% 50% at 50% -10%,
+      rgba(79, 70, 229, 0.14),
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 45% 40% at 85% 20%,
+      rgba(14, 165, 233, 0.12),
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 40% 35% at 15% 25%,
+      rgba(16, 185, 129, 0.08),
+      transparent 70%
+    );
+}
+
+/* Subtle custom scrollbar */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+/* Tabular numerals for KPI dashboards & data tables */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Print optimization for invoice & reports */
+@media print {
+  body {
+    background: #ffffff !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+}
