@@ -1,4 +1,96 @@
-import type { EngineKey, PlanCode, PlanDefinition } from "@/types/geo";
+import type { EngineKey, PlanCode, PlanDefinition, ProviderKey } from "@/types/geo";
+
+export interface DefaultProviderMeta {
+  provider_key: ProviderKey;
+  label: string;
+  base_url: string;
+  model_name: string;
+  vendor?: string;
+  region?: "cn" | "global" | "custom";
+}
+
+export const DEFAULT_PROVIDERS: DefaultProviderMeta[] = [
+  {
+    provider_key: "deepseek",
+    label: "DeepSeek",
+    base_url: "https://api.deepseek.com/v1",
+    model_name: "deepseek-chat",
+    vendor: "深度求索",
+    region: "cn",
+  },
+  {
+    provider_key: "doubao",
+    label: "豆包 (火山方舟)",
+    base_url: "https://ark.cn-beijing.volces.com/api/v3",
+    model_name: "doubao-pro-32k",
+    vendor: "字节跳动",
+    region: "cn",
+  },
+  {
+    provider_key: "yuanbao",
+    label: "腾讯元宝 (混元)",
+    base_url: "https://api.hunyuan.cloud.tencent.com/v1",
+    model_name: "hunyuan-turbo",
+    vendor: "腾讯",
+    region: "cn",
+  },
+  {
+    provider_key: "kimi",
+    label: "Kimi (月之暗面)",
+    base_url: "https://api.moonshot.cn/v1",
+    model_name: "moonshot-v1-8k",
+    vendor: "月之暗面",
+    region: "cn",
+  },
+  {
+    provider_key: "qwen",
+    label: "通义千问 (百炼)",
+    base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    model_name: "qwen-plus",
+    vendor: "阿里云",
+    region: "cn",
+  },
+  {
+    provider_key: "openai",
+    label: "ChatGPT (OpenAI)",
+    base_url: "https://api.openai.com/v1",
+    model_name: "gpt-4o-mini",
+    vendor: "OpenAI",
+    region: "global",
+  },
+  {
+    provider_key: "perplexity",
+    label: "Perplexity",
+    base_url: "https://api.perplexity.ai",
+    model_name: "sonar",
+    vendor: "Perplexity AI",
+    region: "global",
+  },
+  {
+    provider_key: "gemini",
+    label: "Gemini (Google)",
+    base_url: "https://generativelanguage.googleapis.com/v1beta/openai",
+    model_name: "gemini-2.5-flash",
+    vendor: "Google",
+    region: "global",
+  },
+  {
+    provider_key: "claude",
+    label: "Claude (Anthropic 兼容网关)",
+    base_url: "https://api.anthropic.com/v1",
+    model_name: "claude-3-7-sonnet-latest",
+    vendor: "Anthropic",
+    region: "global",
+  },
+  {
+    provider_key: "custom_gateway",
+    label: "自定义 OpenAI 兼容网关 (OneAPI / OpenRouter)",
+    base_url: "https://openrouter.ai/api/v1",
+    model_name: "deepseek/deepseek-chat",
+    vendor: "统一网关",
+    region: "custom",
+  },
+];
 
 export const ALL_ENGINES: Array<{
   key: EngineKey;

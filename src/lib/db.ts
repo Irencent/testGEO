@@ -168,6 +168,119 @@ CREATE TABLE IF NOT EXISTS provider_configs (
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
+-- ============================================================
+-- Flagship 2.0 Tables (Backward-compatible IF NOT EXISTS)
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS knowledge_facts (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  brand_id TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT '品牌定位',
+  title TEXT NOT NULL,
+  content TEXT NOT NULL,
+  source_url TEXT NOT NULL DEFAULT '',
+  confidence REAL NOT NULL DEFAULT 0.9,
+  verified INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (brand_id) REFERENCES brands(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS hallucination_tickets (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  brand_id TEXT NOT NULL,
+  probe_result_id TEXT,
+  engine TEXT NOT NULL,
+  severity TEXT NOT NULL DEFAULT 'P1' CHECK (severity IN ('P0', 'P1', 'P2')),
+  claim_text TEXT NOT NULL,
+  truth_text TEXT NOT NULL DEFAULT '',
+  correction_pack_json TEXT,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'in_progress', 'resolved')),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (brand_id) REFERENCES brands(id) ON DELETE CASCADE,
+  FOREIGN KEY (probe_result_id) REFERENCES probe_results(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS arena_sessions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  brand_id TEXT NOT NULL,
+  query_text TEXT NOT NULL,
+  engines_json TEXT NOT NULL DEFAULT '[]',
+  results_json TEXT NOT NULL DEFAULT '[]',
+  judge_analysis_json TEXT,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (brand_id) REFERENCES brands(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS strategy_reports (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  brand_id TEXT NOT NULL,
+  report_type TEXT NOT NULL CHECK (report_type IN ('executive', 'competitor_xray', 'funnel')),
+  target_name TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL,
+  summary_markdown TEXT NOT NULL DEFAULT '',
+  structured_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (brand_id) REFERENCES brands(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS scheduled_jobs (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  brand_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  cron_label TEXT NOT NULL,
+  engines_json TEXT NOT NULL DEFAULT '[]',
+  alert_threshold REAL NOT NULL DEFAULT 60,
+  webhook_url TEXT NOT NULL DEFAULT '',
+  webhook_type TEXT NOT NULL DEFAULT 'feishu' CHECK (webhook_type IN ('feishu', 'dingtalk', 'wecom', 'custom')),
+  is_active INTEGER NOT NULL DEFAULT 1,
+  last_run_at TEXT,
+  last_status TEXT,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (brand_id) REFERENCES brands(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS api_call_logs (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  brand_id TEXT,
+  feature_key TEXT NOT NULL,
+  provider_key TEXT NOT NULL,
+  model_name TEXT NOT NULL DEFAULT '',
+  mode TEXT NOT NULL DEFAULT 'local_sim' CHECK (mode IN ('live_api', 'local_sim')),
+  latency_ms INTEGER NOT NULL DEFAULT 0,
+  input_chars INTEGER NOT NULL DEFAULT 0,
+  output_chars INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'ok' CHECK (status IN ('ok', 'error')),
+  error_message TEXT,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (brand_id) REFERENCES brands(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS workspace_api_keys (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  key_prefix TEXT NOT NULL,
+  key_hash TEXT NOT NULL UNIQUE,
+  last_used_at TEXT,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
 CREATE INDEX IF NOT EXISTS idx_orders_user_id ON orders(user_id);
 CREATE INDEX IF NOT EXISTS idx_brands_user_id ON brands(user_id);
 CREATE INDEX IF NOT EXISTS idx_prompts_brand_id ON prompts(brand_id);
@@ -181,6 +294,15 @@ CREATE INDEX IF NOT EXISTS idx_geo_contents_user_id ON geo_contents(user_id);
 CREATE INDEX IF NOT EXISTS idx_geo_contents_brand_id ON geo_contents(brand_id);
 CREATE INDEX IF NOT EXISTS idx_site_audits_user_id ON site_audits(user_id);
 CREATE INDEX IF NOT EXISTS idx_provider_configs_user_id ON provider_configs(user_id);
+CREATE INDEX IF NOT EXISTS idx_knowledge_facts_user_brand ON knowledge_facts(user_id, brand_id);
+CREATE INDEX IF NOT EXISTS idx_hallucination_tickets_user_brand ON hallucination_tickets(user_id, brand_id);
+CREATE INDEX IF NOT EXISTS idx_hallucination_tickets_status ON hallucination_tickets(status);
+CREATE INDEX IF NOT EXISTS idx_arena_sessions_user_brand ON arena_sessions(user_id, brand_id);
+CREATE INDEX IF NOT EXISTS idx_strategy_reports_user_brand ON strategy_reports(user_id, brand_id);
+CREATE INDEX IF NOT EXISTS idx_scheduled_jobs_user_brand ON scheduled_jobs(user_id, brand_id);
+CREATE INDEX IF NOT EXISTS idx_api_call_logs_user_created ON api_call_logs(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_api_call_logs_feature ON api_call_logs(feature_key);
+CREATE INDEX IF NOT EXISTS idx_workspace_api_keys_user_id ON workspace_api_keys(user_id);
 `;
 
 const globalForDb = globalThis as unknown as {

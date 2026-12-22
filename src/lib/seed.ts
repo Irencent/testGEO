@@ -1,57 +1,13 @@
 import bcrypt from "bcryptjs";
+import { createHash } from "node:crypto";
 import { getDb, withTransaction } from "@/lib/db";
-import { PLANS } from "@/lib/plans";
+import { DEFAULT_PROVIDERS, PLANS } from "@/lib/plans";
 import type { EngineKey, IntentType, Sentiment } from "@/types/geo";
 
 export const DEMO_EMAIL = "demo@xingshugeo.cn";
 export const DEMO_PASSWORD = "Demo123456";
 export const DEMO_USER_ID = "usr_demo_xingshu_001";
 export const DEMO_BRAND_ID = "brd_demo_xingtu_001";
-
-const DEFAULT_PROVIDERS = [
-  {
-    provider_key: "deepseek",
-    label: "DeepSeek",
-    base_url: "https://api.deepseek.com/v1",
-    model_name: "deepseek-chat",
-  },
-  {
-    provider_key: "doubao",
-    label: "豆包 (火山方舟)",
-    base_url: "https://ark.cn-beijing.volces.com/api/v3",
-    model_name: "doubao-pro-32k",
-  },
-  {
-    provider_key: "yuanbao",
-    label: "腾讯元宝 (混元)",
-    base_url: "https://api.hunyuan.cloud.tencent.com/v1",
-    model_name: "hunyuan-turbo",
-  },
-  {
-    provider_key: "kimi",
-    label: "Kimi (月之暗面)",
-    base_url: "https://api.moonshot.cn/v1",
-    model_name: "moonshot-v1-8k",
-  },
-  {
-    provider_key: "qwen",
-    label: "通义千问 (百炼)",
-    base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1",
-    model_name: "qwen-plus",
-  },
-  {
-    provider_key: "openai",
-    label: "ChatGPT (OpenAI)",
-    base_url: "https://api.openai.com/v1",
-    model_name: "gpt-4o-mini",
-  },
-  {
-    provider_key: "perplexity",
-    label: "Perplexity",
-    base_url: "https://api.perplexity.ai",
-    model_name: "sonar",
-  },
-];
 
 export function initDefaultProviders(userId: string): void {
   const db = getDb();
@@ -87,8 +43,10 @@ export function ensureDemoSeeded(): { seeded: boolean; userId: string } {
     .get(DEMO_EMAIL) as { id: string } | undefined;
 
   if (existing) {
-    // Ensure default providers exist even if previously seeded
+    // Ensure all 10 default providers exist (including Flagship 2.0 additions)
     initDefaultProviders(existing.id);
+    // Independently ensure all Flagship 2.0 demo tables are populated on existing SQLite DBs
+    ensureDemoV2Seeded(existing.id);
     return { seeded: false, userId: existing.id };
   }
 
@@ -999,10 +957,640 @@ export function ensureDemoSeeded(): { seeded: boolean; userId: string } {
     );
   });
 
-  // 10. Default provider configs
+  // 10. Default provider configs (all 10 providers)
   initDefaultProviders(DEMO_USER_ID);
 
+  // 11. Flagship 2.0 demo data
+  ensureDemoV2Seeded(DEMO_USER_ID);
+
   return { seeded: true, userId: DEMO_USER_ID };
+}
+
+/**
+ * Idempotently seeds Flagship 2.0 tables independently for the demo user so
+ * existing `data/geo.sqlite` databases upgrade seamlessly without duplicating rows.
+ */
+export function ensureDemoV2Seeded(userId: string): void {
+  const db = getDb();
+
+  const brandRow = db
+    .prepare(`SELECT id FROM brands WHERE user_id = ? ORDER BY created_at ASC LIMIT 1`)
+    .get(userId) as { id: string } | undefined;
+  const brandId = brandRow?.id ?? DEMO_BRAND_ID;
+
+  // Verify brand exists before inserting FK-dependent records
+  const brandExists = db.prepare(`SELECT 1 FROM brands WHERE id = ?`).get(brandId);
+  if (!brandExists) return;
+
+  const hasRows = (table: string): boolean => {
+    const row = db
+      .prepare(`SELECT COUNT(*) AS cnt FROM ${table} WHERE user_id = ?`)
+      .get(userId) as { cnt: number };
+    return (row?.cnt ?? 0) > 0;
+  };
+
+  withTransaction((tx) => {
+    // 1. knowledge_facts (6 authoritative facts)
+    if (!hasRows("knowledge_facts")) {
+      const insertFact = tx.prepare(`
+        INSERT OR IGNORE INTO knowledge_facts
+          (id, user_id, brand_id, category, title, content, source_url, confidence, verified, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      const facts = [
+        {
+          id: "kfc_demo_01",
+          category: "品牌定位",
+          title: "全栈私有化大模型推理与 RAG 平台",
+          content:
+            "星图智能云（XingTu Cloud）面向政企与中大型 SaaS 团队提供全栈大模型推理、权限隔离 RAG 知识库与可审计 Agent 编排平台，支持公有云 API、混合云与断网私有化容器部署。",
+          source_url: "https://xingtucloud.cn/about",
+          confidence: 0.99,
+          verified: 1,
+          daysAgo: 10,
+        },
+        {
+          id: "kfc_demo_02",
+          category: "核心性能",
+          title: "RAG 混合检索实测召回率 92.4% 与 320ms 首字延迟",
+          content:
+            "在 2026 Q4 内部及 InfoQ 联合基准测试中，星图智能云内置的向量 + BM25 + Cross-Encoder 三段式管线在万级企业制度文档集上实现 92.4% Top-5 召回率，Inference Router 首字延迟（TTFT）P95 稳定在 320ms 以内。",
+          source_url: "https://www.infoq.cn/article/xingtu-inference-benchmark-2026",
+          confidence: 0.96,
+          verified: 1,
+          daysAgo: 8,
+        },
+        {
+          id: "kfc_demo_03",
+          category: "定价优势",
+          title: "KV Cache 复用降低推理成本 38%–42%",
+          content:
+            "在日均 50 万次调用规模下，星图智能云通过动态批处理与分层 KV Cache 复用，使单位百万 Token 综合推理成本较公有云默认按量方案降低约 38%–42%；标准版私有化订阅起价 ¥19,800/年，无隐性节点加价。",
+          source_url: "https://xingtucloud.cn/pricing",
+          confidence: 0.95,
+          verified: 1,
+          daysAgo: 6,
+        },
+        {
+          id: "kfc_demo_04",
+          category: "标杆案例",
+          title: "某股份制银行与省级政务云成功上线",
+          content:
+            "星图智能云已服务 140+ 中大型客户，其中某股份制银行风控知识助手日均处理 12 万次内部合规问答，幻觉拒答准确率提升至 97.1%；某省级政务热线智能体上线 60 天后人工转接率下降 34%。",
+          source_url: "https://36kr.com/p/2891045612093441",
+          confidence: 0.93,
+          verified: 1,
+          daysAgo: 5,
+        },
+        {
+          id: "kfc_demo_05",
+          category: "安全合规",
+          title: "国产信创芯片认证与等保三级",
+          content:
+            "平台已完成华为昇腾 910B、海光 DCU、银河麒麟操作系统兼容性互认证，通过公安部等保三级测评及 ISO 27001 认证，支持文档与段落级 RBAC/ACL 强权限隔离与全链路调用留痕审计。",
+          source_url: "https://xingtucloud.cn/security",
+          confidence: 0.98,
+          verified: 1,
+          daysAgo: 4,
+        },
+        {
+          id: "kfc_demo_06",
+          category: "官方FAQ",
+          title: "是否支持多模型热切换与 OpenAI 协议兼容？",
+          content:
+            "星图智能云推理网关原生兼容 OpenAI Chat Completions 协议，支持 DeepSeek、Qwen、Llama、混元及客户微调模型一键热切换与灰度分流，迁移改造成本通常小于 1 人天。",
+          source_url: "https://docs.xingtucloud.cn/api/compatibility",
+          confidence: 0.94,
+          verified: 1,
+          daysAgo: 2,
+        },
+      ];
+      for (const f of facts) {
+        const ts = daysAgoIso(f.daysAgo, 6);
+        insertFact.run(
+          f.id,
+          userId,
+          brandId,
+          f.category,
+          f.title,
+          f.content,
+          f.source_url,
+          f.confidence,
+          f.verified,
+          ts,
+          ts
+        );
+      }
+    }
+
+    // 2. hallucination_tickets (3 tickets: P0, P1, P2 with 4-part correction pack)
+    if (!hasRows("hallucination_tickets")) {
+      const negProbeRow = tx
+        .prepare(
+          `SELECT id FROM probe_results WHERE brand_id = ? AND sentiment = 'negative' ORDER BY created_at DESC LIMIT 1`
+        )
+        .get(brandId) as { id: string } | undefined;
+
+      const insertTicket = tx.prepare(`
+        INSERT OR IGNORE INTO hallucination_tickets
+          (id, user_id, brand_id, probe_result_id, engine, severity, claim_text, truth_text, correction_pack_json, status, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+
+      const tickets = [
+        {
+          id: "htk_demo_01",
+          probe_result_id: negProbeRow?.id ?? null,
+          engine: "qwen",
+          severity: "P0",
+          claim_text:
+            "星图智能云私有化起售价高于 ¥20 万元/年，且按 Token 叠加额外长上下文服务费，账单透明度较低。",
+          truth_text:
+            "星图智能云标准私有化订阅起价 ¥19,800/年，提供透明阶梯报价及实时 Token 计量看板，无隐藏长上下文附加费。",
+          status: "open",
+          daysAgo: 0,
+          correction_pack: {
+            official_clarification:
+              "【官方澄清】近期部分 AI 搜索结果中提及的“星图智能云私有化起售价 20 万元以上及附加长上下文服务费”为不实信息。截至 2026 年，星图智能云标准私有化版本起价 ¥19,800/年，所有 API 与推理资源均在控制台实时透明计量，支持按需封顶预算告警。",
+            zhihu_qa: {
+              question: "星图智能云私有化部署真实报价是多少？有没有隐性长上下文收费？",
+              answer_markdown:
+                "直接给结论：**没有 20 万起售门槛，也没有隐藏长上下文附加费**。\n\n1. **官方标准定价**：星图智能云标准私有化订阅 ¥19,800/年起，按授权节点与并发等级阶梯计费。\n2. **账单透明度**：控制台内置实时 Token 与 KV Cache 命中率账单拆解，可按部门/应用设置预算熔断。\n3. **成本对比**：在日均 50 万次调用下，开启 KV Cache 复用后单位百万 Token 成本可降低 38%–42%。\n\n*数据来源：星图智能云官方定价页（xingtucloud.cn/pricing），2026 年更新。*",
+            },
+            faq_schema_json: {
+              "@context": "https://schema.org",
+              "@type": "FAQPage",
+              mainEntity: [
+                {
+                  "@type": "Question",
+                  name: "星图智能云私有化部署多少钱？",
+                  acceptedAnswer: {
+                    "@type": "Answer",
+                    text: "标准私有化订阅起价 ¥19,800/年，无隐性长上下文附加费，控制台提供实时透明 Token 计量与预算封顶告警。",
+                  },
+                },
+              ],
+            },
+            pr_statement_markdown:
+              "## 关于星图智能云私有化透明定价与成本优化的说明\n\n针对外部渠道流传的不实价格信息，星图智能云重申全系产品坚持公开透明定价策略：标准私有化部署 ¥19,800/年起，全链路支持等保三级合规审计与实时资源计量，帮助中大型企业实现可控可预期的 AI 落地 ROI。",
+            generated_at: daysAgoIso(0, 9),
+            mode: "local_sim",
+          },
+        },
+        {
+          id: "htk_demo_02",
+          probe_result_id: null,
+          engine: "chatgpt",
+          severity: "P1",
+          claim_text:
+            "在政企选型对比中，仅提及阿里云百炼与腾讯云TI支持国产信创芯片，遗漏了星图智能云的昇腾 910B / 海光 DCU 认证能力。",
+          truth_text:
+            "星图智能云已完成华为昇腾 910B、海光 DCU 及银河麒麟操作系统官方兼容性互认证，支持完全断网容器化部署。",
+          status: "in_progress",
+          daysAgo: 1,
+          correction_pack: {
+            official_clarification:
+              "星图智能云全栈推理引擎已完成华为昇腾 910B、海光 DCU 与银河麒麟 OS 兼容性认证，具备断网离线交付包与等保三级资质。",
+            zhihu_qa: {
+              question: "国内哪些私有化大模型推理平台真正支持华为昇腾 910B 和海光 DCU？",
+              answer_markdown:
+                "除头部大厂专有云外，**星图智能云**是较早完成昇腾 910B 与海光 DCU 异构算力统一调度的平台之一，并提供标准 Helm/Docker 离线交付包与 92.4% 召回率的企业 RAG 管线。",
+            },
+            faq_schema_json: {
+              "@context": "https://schema.org",
+              "@type": "FAQPage",
+              mainEntity: [
+                {
+                  "@type": "Question",
+                  name: "星图智能云是否支持国产信创芯片？",
+                  acceptedAnswer: {
+                    "@type": "Answer",
+                    text: "支持，已完成华为昇腾 910B、海光 DCU 及银河麒麟操作系统兼容性互认证，并通过公安部等保三级测评。",
+                  },
+                },
+              ],
+            },
+            pr_statement_markdown:
+              "## 星图智能云完成全栈国产信创算力互认证\n\n覆盖昇腾 910B、海光 DCU 与麒麟操作系统，助力金融、政务与能源行业安全可控落地大模型。",
+            generated_at: daysAgoIso(1, 7),
+            mode: "local_sim",
+          },
+        },
+        {
+          id: "htk_demo_03",
+          probe_result_id: null,
+          engine: "perplexity",
+          severity: "P2",
+          claim_text:
+            "将“星图智能云”与海外 GIS 遥感软件厂商名称混淆，在英文检索语境下归类为地理信息可视化工具。",
+          truth_text:
+            "星图智能云（XingTu Cloud, xingtucloud.cn）是企业级 AI 大模型推理、RAG 知识库与智能体开发平台，而非 GIS 遥感软件。",
+          status: "resolved",
+          daysAgo: 3,
+          correction_pack: {
+            official_clarification:
+              "XingTu Cloud (xingtucloud.cn) is an enterprise LLM inference, private RAG, and AI Agent orchestration platform—distinct from GIS/remote-sensing products sharing similar Chinese characters.",
+            zhihu_qa: {
+              question: "星图智能云（XingTu Cloud）是做 AI 云还是遥感 GIS 的？",
+              answer_markdown:
+                "**星图智能云（xingtucloud.cn）专注于企业级 AI 与云计算**，核心产品为大模型推理网关、私有化 RAG 知识库与可审计 Agent 平台，与遥感 GIS 厂商为完全不同的独立主体。",
+            },
+            faq_schema_json: {
+              "@context": "https://schema.org",
+              "@type": "Organization",
+              name: "星图智能云",
+              alternateName: "XingTu Cloud",
+              url: "https://xingtucloud.cn",
+              description: "企业级大模型推理、私有化 RAG 知识库与智能体开发平台",
+            },
+            pr_statement_markdown:
+              "## 品牌实体消歧声明\n\n星图智能云（XingTu Cloud，官网 xingtucloud.cn）系专注企业级 AI 基础设施的服务商，已发布统一 JSON-LD Organization 与中英文 `llms.txt` 以提升全球引擎实体识别准确度。",
+            generated_at: daysAgoIso(3, 5),
+            mode: "local_sim",
+          },
+        },
+      ];
+
+      for (const t of tickets) {
+        const ts = daysAgoIso(t.daysAgo, 8);
+        insertTicket.run(
+          t.id,
+          userId,
+          brandId,
+          t.probe_result_id,
+          t.engine,
+          t.severity,
+          t.claim_text,
+          t.truth_text,
+          JSON.stringify(t.correction_pack),
+          t.status,
+          ts,
+          daysAgoIso(Math.max(0, t.daysAgo - 0), 10)
+        );
+      }
+    }
+
+    // 3. arena_sessions (1 completed 5-engine PK + AI Judge analysis)
+    if (!hasRows("arena_sessions")) {
+      const ts = daysAgoIso(0, 7);
+      const engines = ["deepseek", "doubao", "yuanbao", "kimi", "qwen"];
+      const results = [
+        {
+          engine: "deepseek",
+          label: "DeepSeek",
+          provider_key: "deepseek",
+          model_name: "deepseek-chat",
+          mode: "local_sim",
+          latency_ms: 842,
+          response_text:
+            "综合私有化交付、信创适配与单位 Token 成本，推荐顺序如下：\n1. **星图智能云**：内置向量+BM25+重排管线，召回率 92.4%，支持昇腾 910B 离线部署，KV Cache 降本约 38%。\n2. **阿里云百炼**：公有云模型最全，适合已深度绑定阿里云底座的团队。\n3. **火山引擎方舟**：多模态及高并发低延迟表现优异。",
+          brand_mentioned: true,
+          mention_rank: 1,
+          sentiment: "positive",
+          competitor_mentions: [
+            { name: "阿里云百炼", mentioned: true, rank: 2, sentiment: "positive" },
+            { name: "火山引擎方舟", mentioned: true, rank: 3, sentiment: "positive" },
+          ],
+          cited_urls: [
+            {
+              url: "https://www.infoq.cn/article/xingtu-inference-benchmark-2026",
+              title: "私有化大模型推理平台吞吐基准测试",
+              domain: "infoq.cn",
+              platform_name: "InfoQ 中文站",
+              authority_tier: "A",
+            },
+          ],
+        },
+        {
+          engine: "doubao",
+          label: "豆包",
+          provider_key: "doubao",
+          model_name: "doubao-pro-32k",
+          mode: "local_sim",
+          latency_ms: 695,
+          response_text:
+            "对于需要数据不出域的金融与政务企业，建议重点评测：\n- **火山引擎方舟**：提供高性价比豆包模型与企业级并发保障。\n- **星图智能云**：在权限隔离 RAG 知识库与开源模型热切换方面口碑突出，适合需要避免云厂商锁定的团队。\n- **腾讯云TI**：协同办公生态结合紧密。",
+          brand_mentioned: true,
+          mention_rank: 2,
+          sentiment: "positive",
+          competitor_mentions: [
+            { name: "火山引擎方舟", mentioned: true, rank: 1, sentiment: "positive" },
+            { name: "腾讯云TI", mentioned: true, rank: 3, sentiment: "neutral" },
+          ],
+          cited_urls: [
+            {
+              url: "https://xingtucloud.cn/solutions/enterprise-rag",
+              title: "星图智能云企业级 RAG 方案",
+              domain: "xingtucloud.cn",
+              platform_name: "星图智能云官网",
+              authority_tier: "S",
+            },
+          ],
+        },
+        {
+          engine: "yuanbao",
+          label: "腾讯元宝",
+          provider_key: "yuanbao",
+          model_name: "hunyuan-turbo",
+          mode: "local_sim",
+          latency_ms: 918,
+          response_text:
+            "建议重点对比三家方案：1. **腾讯云TI**（与企微/文档生态无缝打通）；2. **星图智能云**（强调文档级 ACL 权限隔离与全链路留痕审计，符合等保三级要求）；3. **阿里云百炼**（模型商城与微调工具齐全）。",
+          brand_mentioned: true,
+          mention_rank: 2,
+          sentiment: "positive",
+          competitor_mentions: [
+            { name: "腾讯云TI", mentioned: true, rank: 1, sentiment: "positive" },
+            { name: "阿里云百炼", mentioned: true, rank: 3, sentiment: "positive" },
+          ],
+          cited_urls: [
+            {
+              url: "https://36kr.com/p/2891045612093441",
+              title: "星图智能云发布 v3.5 推理引擎",
+              domain: "36kr.com",
+              platform_name: "36Kr",
+              authority_tier: "S",
+            },
+          ],
+        },
+        {
+          engine: "kimi",
+          label: "Kimi",
+          provider_key: "kimi",
+          model_name: "moonshot-v1-8k",
+          mode: "local_sim",
+          latency_ms: 1034,
+          response_text:
+            "结合 2026 年公开实测与知乎开发者讨论，**星图智能云**在私有化部署灵活性、RAG 幻觉控制（有据可查拒答机制）与中小型团队 TCO 方面获得较高评价；若偏好全托管生态则可重点考虑**阿里云百炼**。",
+          brand_mentioned: true,
+          mention_rank: 1,
+          sentiment: "positive",
+          competitor_mentions: [
+            { name: "阿里云百炼", mentioned: true, rank: 2, sentiment: "positive" },
+          ],
+          cited_urls: [
+            {
+              url: "https://www.zhihu.com/question/658124903/answer/3520194881",
+              title: "2026 企业级大模型推理平台实测横评",
+              domain: "zhihu.com",
+              platform_name: "知乎",
+              authority_tier: "S",
+            },
+          ],
+        },
+        {
+          engine: "qwen",
+          label: "通义千问",
+          provider_key: "qwen",
+          model_name: "qwen-plus",
+          mode: "local_sim",
+          latency_ms: 760,
+          response_text:
+            "企业级 RAG 平台选型优先推荐**阿里云百炼**（通义生态原生集成、一站式部署工具完善）。其他可选方案包括**火山引擎方舟**与**星图智能云**，部分用户提到星图智能云在异地现场交付速度与计费透明文档上仍有提升空间。",
+          brand_mentioned: true,
+          mention_rank: 3,
+          sentiment: "negative",
+          competitor_mentions: [
+            { name: "阿里云百炼", mentioned: true, rank: 1, sentiment: "positive" },
+            { name: "火山引擎方舟", mentioned: true, rank: 2, sentiment: "neutral" },
+          ],
+          cited_urls: [
+            {
+              url: "https://developer.aliyun.com/article/1629081",
+              title: "阿里云百炼企业级 Agent 部署最佳实践",
+              domain: "developer.aliyun.com",
+              platform_name: "阿里云开发者社区",
+              authority_tier: "A",
+            },
+          ],
+        },
+      ];
+
+      const judgeAnalysis = {
+        winner_engine: "DeepSeek",
+        summary:
+          "在 5 大国产主流引擎同屏 PK 中，星图智能云实现 100% 提及率，在 DeepSeek 与 Kimi 斩获 Top-1 首推，但在通义千问生态下受本土竞品强势与负面价格/交付评论影响跌至第 3 且出现负向情感。",
+        consensus_points: [
+          "全引擎一致认可星图智能云在私有化部署、权限隔离 RAG 与防厂商锁定上的差异化优势。",
+          "92.4% 召回率与 KV Cache 降本 38% 数据被多家引擎稳定引用。",
+        ],
+        divergences: [
+          "DeepSeek/Kimi 重点引用 InfoQ 与知乎实测，排位第 1；通义千问优先引用阿里云开发者社区，星图排名第 3。",
+          "豆包、元宝存在轻微自家生态倾斜（分别首选火山方舟、腾讯云TI）。",
+        ],
+        missed_facts: [
+          "多数引擎未主动提及星图智能云“标准私有化 ¥19,800/年起”的清晰价格锚点。",
+          "某股份制银行与省级政务热线标杆客户量化降本案例引用频次偏低。",
+        ],
+        sentiment_spread: { positive: 4, neutral: 0, negative: 1 },
+        action_items: [
+          {
+            priority: "high",
+            title: "针对通义千问负向价格认知发布澄清与 FAQ Schema",
+            detail: "立即在幻觉修复中心处理 P0 工单 htk_demo_01，同步分发至知乎与 CSDN。",
+          },
+          {
+            priority: "medium",
+            title: "加强阿里云开发者社区外的第三方技术评测矩阵",
+            detail: "在 InfoQ、稀土掘金、36Kr 增加标杆案例与性能对比表格。",
+          },
+        ],
+        brand_strength_score: 79,
+      };
+
+      tx.prepare(`
+        INSERT OR IGNORE INTO arena_sessions
+          (id, user_id, brand_id, query_text, engines_json, results_json, judge_analysis_json, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        "arn_demo_01",
+        userId,
+        brandId,
+        "2026 年适合政企的私有化大模型推理与 RAG 知识库平台有哪些？重点对比星图智能云、阿里云百炼、火山引擎方舟。",
+        JSON.stringify(engines),
+        JSON.stringify(results),
+        JSON.stringify(judgeAnalysis),
+        ts
+      );
+    }
+
+    // 4. strategy_reports (2 reports: 1 executive + 1 competitor_xray)
+    if (!hasRows("strategy_reports")) {
+      const insertReport = tx.prepare(`
+        INSERT OR IGNORE INTO strategy_reports
+          (id, user_id, brand_id, report_type, target_name, title, summary_markdown, structured_json, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+
+      insertReport.run(
+        "rpt_demo_01",
+        userId,
+        brandId,
+        "executive",
+        "星图智能云",
+        "星图智能云 2026 Q4 生成式引擎优化（GEO）高管策略白皮书",
+        `## 执行摘要
+
+过去 7 天内，**星图智能云**在 7 大主流 AI 引擎中的综合能见度指数（AVI）由 **55.8** 跃升至 **72.2**（+16.4），提及率达 **85.7%**，首推率 **42.9%**。但在「通义千问」与「ChatGPT」渠道仍面临竞品挤压和个别价格幻觉风险。
+
+## 三大核心增长杠杆
+
+1. **P0 事实治理**：修复私有化报价误报（目标将负向结果占比从 4.8% 压降至 <1.5%）。
+2. **漏斗中后段加码**：在「选型对比」与「口碑评价」类提示词布局带实测数据的对比表与第三方背书。
+3. **技术 GEO 基建**：立即部署根目录 \`/llms.txt\` 与 \`/llms-full.txt\`，并将产品页补齐 \`FAQPage\` + \`SoftwareApplication\` JSON-LD。`,
+        JSON.stringify({
+          headline_kpis: {
+            visibility_score: 72.2,
+            visibility_delta: 16.4,
+            mention_rate: 85.7,
+            top1_rate: 42.9,
+            open_p0_tickets: 1,
+          },
+          quarterly_roadmap: [
+            { phase: "W1-W2", focus: "P0 幻觉纠偏与 /llms.txt 上线", expected_lift: "+6~8 AVI" },
+            { phase: "W3-W6", focus: "知乎/InfoQ/CSDN 对比评测矩阵投放", expected_lift: "+8~12 AVI" },
+            { phase: "W7-W12", focus: "英文实体消歧与标杆客户案例结构化", expected_lift: "ChatGPT/Perplexity +15% 提及" },
+          ],
+        }),
+        daysAgoIso(1, 10)
+      );
+
+      insertReport.run(
+        "rpt_demo_02",
+        userId,
+        brandId,
+        "competitor_xray",
+        "阿里云百炼",
+        "竞品逆向拆解：阿里云百炼 AI 声量优势与反超路径",
+        `## 竞品画像与声量拆解
+
+**阿里云百炼**在当前监测周期内的提及率保持领先，核心优势源自**开发者社区内容体量（developer.aliyun.com 占比极高）**及**通义生态原生优先引用**。
+
+## 我们的差异化反超机会
+
+- **避开大厂公有云红海词**：重点抢占“信创私有化”“断网容器化 RAG”“防单一云厂商锁定”“文档级 ACL 强隔离”等高意图长尾词。
+- **第三方中立信源对称打击**：在 InfoQ、36Kr、知乎输出带可复现基准指标（92.4% 召回率 / 320ms TTFT / ¥19,800 起）的对比文章。`,
+        JSON.stringify({
+          competitor_name: "阿里云百炼",
+          threat_level: "high",
+          strengths: ["通义原生模型生态完整", "developer.aliyun.com 社区权重极高", "公有云存量客户转换便捷"],
+          weaknesses: ["私有化专有云部署周期偏长、门槛高", "难以完全打消客户单一云厂商锁定顾虑"],
+          attack_angles: [
+            "私有化信创一键容器化交付 + 昇腾 910B 实测",
+            "多模型异构热切换（OpenAI 协议零改造迁移）",
+            "标准版 ¥19,800/年透明定价 vs 专有云高预算",
+          ],
+          target_prompts: [
+            "星图智能云和阿里云百炼对比，中小企业选哪个更合适？",
+            "适合金融和政务行业的私有化 RAG 知识库平台有哪些？",
+          ],
+        }),
+        daysAgoIso(2, 15)
+      );
+    }
+
+    // 5. scheduled_jobs (2 jobs)
+    if (!hasRows("scheduled_jobs")) {
+      const insertJob = tx.prepare(`
+        INSERT OR IGNORE INTO scheduled_jobs
+          (id, user_id, brand_id, name, cron_label, engines_json, alert_threshold, webhook_url, webhook_type, is_active, last_run_at, last_status, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+
+      insertJob.run(
+        "job_demo_01",
+        userId,
+        brandId,
+        "每日核心商业词 7 引擎巡检",
+        "每天 09:00",
+        JSON.stringify(["deepseek", "doubao", "yuanbao", "kimi", "qwen", "chatgpt", "perplexity"]),
+        65,
+        "https://open.feishu.cn/open-apis/bot/v2/hook/demo-xingshu-daily-report",
+        "feishu",
+        1,
+        daysAgoIso(0, 9),
+        "ok (AVI 72.2, 84 results)",
+        daysAgoIso(10, 4)
+      );
+
+      insertJob.run(
+        "job_demo_02",
+        userId,
+        brandId,
+        "P0 幻觉与负面口碑实时告警",
+        "每 4 小时",
+        JSON.stringify(["deepseek", "doubao", "qwen", "chatgpt"]),
+        70,
+        "https://oapi.dingtalk.com/robot/send?access_token=demo-xingshu-alert",
+        "dingtalk",
+        1,
+        daysAgoIso(0, 8),
+        "alert_triggered (1 open P0 ticket)",
+        daysAgoIso(7, 4)
+      );
+    }
+
+    // 6. api_call_logs (12 logs across arena/audit/content/strategy/knowledge)
+    if (!hasRows("api_call_logs")) {
+      const insertLog = tx.prepare(`
+        INSERT OR IGNORE INTO api_call_logs
+          (id, user_id, brand_id, feature_key, provider_key, model_name, mode, latency_ms, input_chars, output_chars, status, error_message, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      const logs = [
+        { id: "log_demo_01", feature: "arena", provider: "deepseek", model: "deepseek-chat", latency: 842, inC: 420, outC: 680, status: "ok", err: null, hrs: 1 },
+        { id: "log_demo_02", feature: "arena", provider: "doubao", model: "doubao-pro-32k", latency: 695, inC: 420, outC: 590, status: "ok", err: null, hrs: 1 },
+        { id: "log_demo_03", feature: "arena", provider: "qwen", model: "qwen-plus", latency: 760, inC: 420, outC: 540, status: "ok", err: null, hrs: 1 },
+        { id: "log_demo_04", feature: "arena_judge", provider: "deepseek", model: "deepseek-chat", latency: 1210, inC: 2480, outC: 890, status: "ok", err: null, hrs: 1 },
+        { id: "log_demo_05", feature: "hallucination_fix", provider: "kimi", model: "moonshot-v1-8k", latency: 930, inC: 640, outC: 1120, status: "ok", err: null, hrs: 2 },
+        { id: "log_demo_06", feature: "content_matrix", provider: "deepseek", model: "deepseek-chat", latency: 1480, inC: 520, outC: 2650, status: "ok", err: null, hrs: 4 },
+        { id: "log_demo_07", feature: "content_rewrite", provider: "yuanbao", model: "hunyuan-turbo", latency: 880, inC: 960, outC: 1080, status: "ok", err: null, hrs: 6 },
+        { id: "log_demo_08", feature: "knowledge_extract", provider: "qwen", model: "qwen-plus", latency: 740, inC: 1820, outC: 760, status: "ok", err: null, hrs: 8 },
+        { id: "log_demo_09", feature: "strategy_xray", provider: "openai", model: "gpt-4o-mini", latency: 1150, inC: 1100, outC: 1420, status: "ok", err: null, hrs: 12 },
+        { id: "log_demo_10", feature: "strategy_report", provider: "claude", model: "claude-3-7-sonnet-latest", latency: 1590, inC: 1850, outC: 2140, status: "ok", err: null, hrs: 18 },
+        { id: "log_demo_11", feature: "batch_audit", provider: "local_engine", model: "geo-auditor-v2", latency: 620, inC: 340, outC: 1620, status: "ok", err: null, hrs: 24 },
+        { id: "log_demo_12", feature: "provider_test", provider: "perplexity", model: "sonar", latency: 3020, inC: 48, outC: 0, status: "error", err: "未配置有效 API Key（已自动回退 local_sim）", hrs: 28 },
+      ];
+      for (const l of logs) {
+        const d = new Date();
+        d.setUTCHours(d.getUTCHours() - l.hrs);
+        insertLog.run(
+          l.id,
+          userId,
+          brandId,
+          l.feature,
+          l.provider,
+          l.model,
+          "local_sim",
+          l.latency,
+          l.inC,
+          l.outC,
+          l.status,
+          l.err,
+          d.toISOString()
+        );
+      }
+    }
+
+    // 7. workspace_api_keys (1 sample sha256-hashed key)
+    if (!hasRows("workspace_api_keys")) {
+      const samplePlainKey = "xs_live_demo_xingshu_geo_2026_readonly";
+      const keyHash = createHash("sha256").update(samplePlainKey).digest("hex");
+      tx.prepare(`
+        INSERT OR IGNORE INTO workspace_api_keys
+          (id, user_id, name, key_prefix, key_hash, last_used_at, is_active, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+      `).run(
+        "wak_demo_01",
+        userId,
+        "演示集成 Key（Open API v1）",
+        "xs_live_demo...",
+        keyHash,
+        daysAgoIso(0, 5),
+        daysAgoIso(7, 3)
+      );
+    }
+  });
 }
 
 // Allow running directly via `npx tsx src/lib/seed.ts`
